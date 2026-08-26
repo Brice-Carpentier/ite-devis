@@ -50,6 +50,8 @@
       <div class="topbar-actions">
         <span id="auth-user-email" class="auth-user-email"></span>
         <button id="btn-sign-out" class="btn btn-ghost btn-small">Déconnexion</button>
+        <button id="btn-import-client" class="btn btn-ghost">⬆️ Importer une fiche</button>
+        <input type="file" id="import-client-input" accept="application/json" hidden>
         <button id="btn-new-client" class="btn btn-primary btn-lg">+ Nouveau client</button>
       </div>
     </header>
@@ -74,6 +76,7 @@
       <button id="btn-back-clients" class="btn btn-ghost">← Clients</button>
       <h1 id="client-title">Fiche client</h1>
       <button id="btn-toggle-statut" type="button" class="statut-badge"></button>
+      <button id="btn-export-client" class="btn btn-ghost">⬇️ Exporter</button>
       <button id="btn-delete-client" class="btn btn-danger">Supprimer</button>
     </header>
 

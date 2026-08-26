@@ -581,6 +581,16 @@
   // plusieurs clients photographiés.
   const savedLocalMediaValues = new Map(); // mediaId -> dataUrl déjà écrite en local
 
+  // save() est appelé à chaque frappe clavier (persistClientFields, sur n'importe quel champ,
+  // y compris Notes) via upsertClient. Même sans ré-écrire les médias inchangés (voir
+  // savedLocalMediaValues ci-dessus), l'opération clone tout le jeu de données en mémoire pour
+  // en retirer les médias avant l'écriture localStorage — avec beaucoup de clients/photos
+  // accumulés au fil des mois, ce clone répété à chaque caractère tapé devient assez coûteux
+  // pour épuiser la mémoire de l'onglet. On regroupe donc les écritures réelles (commitSave)
+  // et on ne les déclenche qu'une fois l'utilisateur arrêté de taper.
+  let pendingLocalSaveTimer = null;
+  const LOCAL_SAVE_DELAY = 500;
+
   const Store = {
     data: [],
     load() {
@@ -612,7 +622,7 @@
         if (changed) refreshCurrentView();
       }).catch((err) => console.error("Échec de lecture des médias locaux (IndexedDB)", err));
     },
-    save() {
+    commitSave() {
       try {
         // Les photos (dataUrl) et croquis sont volumineux : les stocker en clair dans le JSON
         // localStorage fait vite dépasser le quota du navigateur (souvent 5-10 Mo) une fois
@@ -644,6 +654,21 @@
         return false;
       }
     },
+    // Programme une sauvegarde regroupée (voir commentaire plus haut). Store.data est déjà à
+    // jour de façon synchrone (mutations directes + upsertClient) donc l'affichage n'attend
+    // jamais ce délai — seule l'écriture disque est différée.
+    save() {
+      if (pendingLocalSaveTimer) clearTimeout(pendingLocalSaveTimer);
+      pendingLocalSaveTimer = setTimeout(() => {
+        pendingLocalSaveTimer = null;
+        this.commitSave();
+      }, LOCAL_SAVE_DELAY);
+    },
+    // Sauvegarde immédiate (avant fermeture de l'onglet, ou suppression d'un client).
+    flushSave() {
+      if (pendingLocalSaveTimer) { clearTimeout(pendingLocalSaveTimer); pendingLocalSaveTimer = null; }
+      return this.commitSave();
+    },
     getClient(id) {
       return this.data.find((c) => c.id === id);
     },
@@ -655,7 +680,7 @@
     },
     deleteClient(id) {
       this.data = this.data.filter((c) => c.id !== id);
-      this.save();
+      this.flushSave();
       deleteClientFromFirestore(id);
     },
   };
@@ -825,9 +850,9 @@
     }
   }
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flushPendingFirestorePushes();
+    if (document.visibilityState === "hidden") { flushPendingFirestorePushes(); Store.flushSave(); }
   });
-  window.addEventListener("pagehide", flushPendingFirestorePushes);
+  window.addEventListener("pagehide", () => { flushPendingFirestorePushes(); Store.flushSave(); });
 
   function deleteClientFromFirestore(id) {
     if (!currentUid) return;
@@ -2100,6 +2125,61 @@
   });
 
   clientSearch.addEventListener("input", renderClientList);
+
+  // ---------- Export / import d'une fiche client (sauvegarde locale, avant suppression par ex.) ----------
+
+  document.getElementById("btn-export-client").addEventListener("click", () => {
+    const client = Store.getClient(currentClientId);
+    if (!client) return;
+    // Le client en mémoire (Store.data) garde les dataUrl complètes des photos/croquis
+    // (contrairement à ce qui est écrit dans localStorage) : l'export est donc autonome, sans
+    // dépendre d'IndexedDB ou de Firestore pour être réimporté plus tard.
+    const blob = new Blob([JSON.stringify(client, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const safeName = clientFullName(client).replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "") || "client";
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `fiche_${safeName}_${dateStr}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  const importClientInput = document.getElementById("import-client-input");
+
+  document.getElementById("btn-import-client").addEventListener("click", () => {
+    importClientInput.value = "";
+    importClientInput.click();
+  });
+
+  importClientInput.addEventListener("change", () => {
+    const file = importClientInput.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      let imported;
+      try {
+        imported = JSON.parse(reader.result);
+      } catch (err) {
+        alert("Fichier invalide : ce n'est pas un export de fiche client reconnu.");
+        return;
+      }
+      if (!imported || typeof imported !== "object" || !Array.isArray(imported.facades)) {
+        alert("Fichier invalide : ce n'est pas un export de fiche client reconnu.");
+        return;
+      }
+      // Nouvel identifiant pour éviter tout conflit avec une fiche existante (locale ou en
+      // ligne) — le reste (façades, zones ITI, photos, notes...) est repris tel quel.
+      imported.id = uid();
+      imported.updatedAt = Date.now();
+      Store.upsertClient(imported);
+      showClientView(imported.id);
+    };
+    reader.onerror = () => alert("Échec de lecture du fichier.");
+    reader.readAsText(file);
+  });
 
   // ---------- Modale générique ----------
 
