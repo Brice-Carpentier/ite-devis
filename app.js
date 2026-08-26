@@ -573,6 +573,14 @@
 
   // ---------- Store ----------
 
+  // Mémorise, pour chaque média déjà écrit dans IndexedDB, la dataUrl envoyée en dernier — pour
+  // ne réécrire un média que s'il a réellement changé. Sans ça, save() (appelé à CHAQUE frappe
+  // clavier via persistClientFields, y compris pour taper dans un champ Notes sans rapport)
+  // relançait une écriture IndexedDB de toutes les photos de tous les clients à chaque
+  // caractère tapé, ce qui pouvait faire planter l'onglet (Out of Memory) dès qu'il y avait
+  // plusieurs clients photographiés.
+  const savedLocalMediaValues = new Map(); // mediaId -> dataUrl déjà écrite en local
+
   const Store = {
     data: [],
     load() {
@@ -593,8 +601,10 @@
         let changed = false;
         for (const client of this.data) {
           for (const ref of collectMediaRefs(client)) {
-            if (!ref.get() && mediaMap.has(ref.id)) {
-              ref.set(mediaMap.get(ref.id));
+            const existing = mediaMap.get(ref.id);
+            if (existing) savedLocalMediaValues.set(ref.id, existing);
+            if (!ref.get() && existing) {
+              ref.set(existing);
               changed = true;
             }
           }
@@ -615,12 +625,18 @@
         for (const client of stripped) {
           for (const ref of collectMediaRefs(client)) {
             const value = ref.get();
-            if (value) mediaToSave.push({ id: ref.id, dataUrl: value });
+            if (value && savedLocalMediaValues.get(ref.id) !== value) {
+              mediaToSave.push({ id: ref.id, dataUrl: value });
+            }
             ref.set(null);
           }
         }
         localStorage.setItem(STORAGE_KEY, JSON.stringify(stripped));
-        for (const m of mediaToSave) idbSaveMedia(m.id, m.dataUrl).catch((err) => console.error("Échec de sauvegarde locale d'un média (IndexedDB)", err));
+        for (const m of mediaToSave) {
+          idbSaveMedia(m.id, m.dataUrl)
+            .then(() => savedLocalMediaValues.set(m.id, m.dataUrl))
+            .catch((err) => console.error("Échec de sauvegarde locale d'un média (IndexedDB)", err));
+        }
         return true;
       } catch (e) {
         console.error("Erreur d'écriture du stockage local", e);
