@@ -1000,6 +1000,171 @@
     });
   });
 
+  // ---------- 1er RDV — fiche découverte (questions du premier rendez-vous commercial) ----------
+  // Les réponses sont stockées dans client.rdv = { cle: valeur } (texte, choix unique ou liste de choix).
+  // Les infos déjà présentes ailleurs dans la fiche (contact, m², année, chauffage, RFR...) ne sont pas redemandées ici.
+
+  const RDV_GROUPS = [
+    { title: "Contexte du rendez-vous", fields: [
+      {key: "dateRdv",label: "Date du 1er RDV",type: "date"},
+      {key: "source",label: "Comment nous a-t-il connus ?",type: "choice",options: ["Bouche-à-oreille","Internet","Partenaire","Salon","Prospection","Autre"]},
+      {key: "typeClient",label: "Type de client",type: "choice",options: ["Particulier","Bailleur","Syndic / copro","Entreprise","Collectivité"]},
+      {key: "presents",label: "Personnes présentes au RDV",type: "text"},
+    ]},
+    { title: "Le bâtiment", fields: [
+      {key: "typeBatiment",label: "Type de bâtiment",type: "choice",options: ["Maison individuelle","Maison mitoyenne","Appartement","Immeuble","Local pro"]},
+      {key: "niveaux",label: "Nombre de niveaux",type: "text"},
+      {key: "murs",label: "Matériau des murs",type: "multi",options: ["Parpaing","Brique","Pierre","Béton","Bois","Pan de bois"]},
+      {key: "ventilation",label: "Ventilation",type: "choice",options: ["Aucune","Naturelle","VMC simple flux","VMC double flux"]},
+      {key: "factureChauffage",label: "Facture de chauffage annuelle (€)",type: "text"},
+      {key: "isolationExistante",label: "Isolation déjà en place (où, quel isolant, épaisseur, année)",type: "textarea"},
+      {key: "problemes",label: "Problèmes constatés",type: "multi",options: ["Humidité","Moisissures","Salpêtre","Fissures","Condensation","Parois froides","Surchauffe l'été","Bruit"]},
+    ]},
+    { title: "Projet et motivations", hint: "Laisser le client parler en premier : ses mots donnent la vraie motivation.", fields: [
+      {key: "declencheur",label: "Qu'est-ce qui vous a décidé à lancer le projet maintenant ?",type: "textarea"},
+      {key: "gene",label: "Qu'est-ce qui vous gêne le plus aujourd'hui ? Dans quelles pièces ?",type: "textarea"},
+      {key: "objectifs",label: "Objectifs",type: "multi",options: ["Confort","Économies","Passer une étiquette DPE","Louer","Revendre","Esthétique"]},
+      {key: "travaux",label: "Travaux envisagés",type: "multi",options: ["ITI murs","ITE","Combles perdus","Rampants","Plancher bas","Placo","Ne sait pas"]},
+      {key: "renoGlobale",label: "Autres travaux prévus (toiture, menuiseries, chauffage, électricité...)",type: "textarea"},
+      {key: "devisExistants",label: "Devis déjà reçus ? Qu'en a-t-il pensé ?",type: "textarea"},
+      {key: "criteres",label: "Ce qui compte le plus dans le choix de l'entreprise",type: "multi",options: ["Prix","Délai","Qualité des matériaux","Garanties","Propreté du chantier","Conseil"]},
+    ]},
+    { title: "Isolation intérieure (ITI)", fields: [
+      {key: "itiMurs",label: "Murs / pièces à isoler",type: "textarea"},
+      {key: "habite",label: "Logement habité pendant les travaux ?",type: "choice",options: ["Oui","Non"]},
+      {key: "perteSurface",label: "Perte de surface (10 à 15 cm par mur)",type: "choice",options: ["Accepte","Réticent","Refuse"]},
+      {key: "deposes",label: "Éléments à déposer / reposer",type: "multi",options: ["Radiateurs","Prises / inter","Plinthes","Cuisine","Placards","Embrasures"]},
+      {key: "isolantIti",label: "Isolant souhaité",type: "multi",options: ["Laine minérale","PSE","Polyuréthane","Fibre de bois","Ouate","Chanvre","À conseiller"]},
+      {key: "phonique",label: "Besoin phonique en plus ?",type: "choice",options: ["Oui","Non"]},
+    ]},
+    { title: "Budget et financement", hint: "Les aides changent souvent : vérifier l'éligibilité au moment du devis. Ne rien faire signer avant le dépôt des dossiers d'aides.", fields: [
+      {key: "budget",label: "Enveloppe envisagée (fourchette)",type: "text"},
+      {key: "financement",label: "Financement",type: "multi",options: ["Fonds propres","Prêt bancaire","Éco-PTZ","Prêt travaux"]},
+      {key: "dossierAides",label: "Dossier d'aides",type: "choice",options: ["Déjà déposé","Pas encore","On s'en charge"]},
+      {key: "accompagnateur",label: "Mon Accompagnateur Rénov' / France Rénov' ?",type: "choice",options: ["Oui","Non"]},
+    ]},
+    { title: "Délais, décision, concurrence", fields: [
+      {key: "dateSouhaitee",label: "Démarrage souhaité / date butoir",type: "text"},
+      {key: "periodesImpossibles",label: "Périodes impossibles",type: "text"},
+      {key: "decideurs",label: "Qui décide ?",type: "text"},
+      {key: "dateDecision",label: "Quand pense-t-il décider ?",type: "text"},
+      {key: "concurrents",label: "Entreprises consultées",type: "text"},
+      {key: "freins",label: "Ce qui le ferait signer / ce qui l'en empêcherait",type: "textarea"},
+    ]},
+  ];
+
+  const rdvFormEl = document.getElementById("rdv-form");
+  const rdvFieldsByKey = {};
+  RDV_GROUPS.forEach((g) => g.fields.forEach((f) => { rdvFieldsByKey[f.key] = f; }));
+
+  function rdvFieldHtml(f) {
+    const label = escapeHtml(f.label);
+    if (f.type === "choice" || f.type === "multi") {
+      const chips = f.options.map((o) =>
+        `<button type="button" class="rdv-chip" data-rdv-key="${f.key}" data-rdv-value="${escapeHtml(o)}">${escapeHtml(o)}</button>`
+      ).join("");
+      return `<div class="rdv-field rdv-field-wide"><span class="rdv-label">${label}${f.type === "multi" ? ' <em>(plusieurs choix)</em>' : ""}</span><div class="rdv-chips">${chips}</div></div>`;
+    }
+    if (f.type === "check") {
+      const items = f.options.map((o) =>
+        `<label class="checkbox-label rdv-check"><input type="checkbox" data-rdv-key="${f.key}" data-rdv-value="${escapeHtml(o)}"> ${escapeHtml(o)}</label>`
+      ).join("");
+      return `<div class="rdv-field rdv-field-wide"><span class="rdv-label">${label}</span><div class="rdv-checks">${items}</div></div>`;
+    }
+    if (f.type === "textarea") {
+      return `<label class="rdv-field rdv-field-wide">${label}<textarea rows="2" data-rdv-key="${f.key}"></textarea></label>`;
+    }
+    const inputType = f.type === "date" ? "date" : "text";
+    return `<label class="rdv-field">${label}<input type="${inputType}" data-rdv-key="${f.key}"></label>`;
+  }
+
+  rdvFormEl.innerHTML = RDV_GROUPS.map((g, i) => `
+    <details class="rdv-group" data-rdv-group="${i}">
+      <summary><span>${escapeHtml(g.title)}</span><span class="rdv-count" data-rdv-count="${i}"></span></summary>
+      ${g.hint ? `<p class="audit-hint">${escapeHtml(g.hint)}</p>` : ""}
+      <div class="rdv-grid">${g.fields.map(rdvFieldHtml).join("")}</div>
+    </details>
+  `).join("");
+
+  function rdvIsFilled(v) {
+    return Array.isArray(v) ? v.length > 0 : !!(v && String(v).trim());
+  }
+
+  function updateRdvCounts(client) {
+    const rdv = (client && client.rdv) || {};
+    RDV_GROUPS.forEach((g, i) => {
+      const done = g.fields.filter((f) => rdvIsFilled(rdv[f.key])).length;
+      const el = rdvFormEl.querySelector(`[data-rdv-count="${i}"]`);
+      el.textContent = `${done}/${g.fields.length}`;
+      el.classList.toggle("is-complete", done === g.fields.length);
+    });
+  }
+
+  function renderRdv(client) {
+    const rdv = client.rdv || {};
+    rdvFormEl.querySelectorAll("input[type=text][data-rdv-key], input[type=date][data-rdv-key], textarea[data-rdv-key]").forEach((el) => {
+      el.value = rdv[el.dataset.rdvKey] || "";
+    });
+    rdvFormEl.querySelectorAll(".rdv-chip").forEach((btn) => {
+      const v = rdv[btn.dataset.rdvKey];
+      const on = Array.isArray(v) ? v.includes(btn.dataset.rdvValue) : v === btn.dataset.rdvValue;
+      btn.classList.toggle("active", on);
+    });
+    rdvFormEl.querySelectorAll("input[type=checkbox][data-rdv-key]").forEach((cb) => {
+      const v = rdv[cb.dataset.rdvKey];
+      cb.checked = Array.isArray(v) && v.includes(cb.dataset.rdvValue);
+    });
+    updateRdvCounts(client);
+  }
+
+  function saveRdvValue(key, value) {
+    const client = Store.getClient(currentClientId);
+    if (!client) return;
+    client.rdv = client.rdv || {};
+    client.rdv[key] = value;
+    client.updatedAt = Date.now();
+    Store.upsertClient(client);
+    updateRdvCounts(client);
+    return client;
+  }
+
+  rdvFormEl.addEventListener("click", (e) => {
+    const btn = e.target.closest(".rdv-chip");
+    if (!btn) return;
+    const client = Store.getClient(currentClientId);
+    if (!client) return;
+    const key = btn.dataset.rdvKey;
+    const val = btn.dataset.rdvValue;
+    const field = rdvFieldsByKey[key];
+    const current = (client.rdv || {})[key];
+    let next;
+    if (field.type === "multi") {
+      const arr = Array.isArray(current) ? current.slice() : [];
+      const idx = arr.indexOf(val);
+      if (idx === -1) arr.push(val); else arr.splice(idx, 1);
+      next = arr;
+    } else {
+      next = current === val ? "" : val; // re-taper un choix le désélectionne
+    }
+    const updated = saveRdvValue(key, next);
+    if (updated) renderRdv(updated);
+  });
+
+  rdvFormEl.addEventListener("input", (e) => {
+    const el = e.target;
+    if (!el.dataset || !el.dataset.rdvKey || el.type === "checkbox") return;
+    saveRdvValue(el.dataset.rdvKey, el.value);
+  });
+
+  rdvFormEl.addEventListener("change", (e) => {
+    const cb = e.target;
+    if (cb.type !== "checkbox" || !cb.dataset.rdvKey) return;
+    const key = cb.dataset.rdvKey;
+    const checked = Array.from(rdvFormEl.querySelectorAll(`input[type=checkbox][data-rdv-key="${key}"]`))
+      .filter((x) => x.checked).map((x) => x.dataset.rdvValue);
+    saveRdvValue(key, checked);
+  });
+
   const facadeListEl = document.getElementById("facade-list");
   const emptyFacadesEl = document.getElementById("empty-facades");
   const expandedFacadeExtras = new Set();
@@ -1270,6 +1435,7 @@
     fDpeNumero.value = client.numeroDpe || "";
     renderDpeResult(client.dpeAdeme || null);
     renderAideCalc(client);
+    renderRdv(client);
 
     renderFacadeList(client);
     renderItiZoneList(client);
@@ -2101,6 +2267,7 @@
       personnesCharge: "",
       rfr: "",
       typeAides: "",
+      rdv: {},
       facades: [],
       extras: {},
       prix: defaultClientPrix(),

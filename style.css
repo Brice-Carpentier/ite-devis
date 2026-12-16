@@ -879,3 +879,24 @@ label {
   body > *:not(#print-area) { display: none !important; }
   #print-area { display: block !important; }
 }
+
+/* 1er RDV — fiche découverte */
+.rdv-group { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; background: #fff; }
+.rdv-group summary { display: flex; align-items: center; gap: 10px; padding: 12px 14px; font-weight: 700; cursor: pointer; list-style: none; }
+.rdv-group summary::-webkit-details-marker { display: none; }
+.rdv-group summary::after { content: "▸"; color: var(--blue); margin-left: 6px; }
+.rdv-group[open] summary::after { content: "▾"; }
+.rdv-group[open] summary { border-bottom: 1px solid var(--border); }
+.rdv-group > .audit-hint { margin: 10px 14px 0; }
+.rdv-count { margin-left: auto; font-size: 0.8rem; font-weight: 700; color: var(--text-muted); background: var(--bg); border-radius: 12px; padding: 2px 9px; }
+.rdv-count.is-complete { background: #e3f6ea; color: var(--green); }
+.rdv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; padding: 14px; }
+.rdv-field-wide { grid-column: 1 / -1; }
+.rdv-label { display: block; font-size: 0.85rem; color: var(--text-muted); font-weight: 600; margin-bottom: 6px; }
+.rdv-label em { font-weight: 400; font-style: normal; }
+.rdv-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.rdv-chip { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 20px; padding: 9px 14px; font-size: 0.9rem; font-weight: 600; cursor: pointer; font-family: inherit; }
+.rdv-chip.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+.rdv-checks { display: flex; flex-direction: column; gap: 10px; }
+.rdv-check { color: var(--text); font-weight: 500; }
+.rdv-check input[type="checkbox"] { width: 22px; height: 22px; }
